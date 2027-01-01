@@ -62,19 +62,43 @@ class TagPage(
         }
     }
 
-    fun getSongInfo(id: Int, cover: MutableState<ByteArray?>): Map<String, String?> {
+    suspend fun getSongInfo(id: Int, cover: MutableState<ByteArray?>): Map<String, String?> {
         cover.value = null
+        val musicInfo: MusicInfo
         val audioFile: AudioFile
-        val musicInfo = db.musicDao().getMusicById(id)
-        audioFile = AudioFileIO.read(File(musicInfo.absolutePath))
-        val lyricFile = File(musicInfo.absolutePath.substringBefore('.') + ".lrc")
-        val lyricFileContent = if (lyricFile.exists()) {
-            lyricFile.readText()
-        } else {
+        try {
+            musicInfo = db.musicDao().getMusicById(id)
+            val file = File(musicInfo.absolutePath)
+            if (!file.exists()) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.read_failed),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                return emptyMap()
+            }
+            audioFile = AudioFileIO.read(file)
+        } catch (_: Exception) {
+            withContext(Dispatchers.Main) {
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.read_failed),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            return emptyMap()
+        }
+        val lyricFile = File(musicInfo.absolutePath.substringBeforeLast('.') + ".lrc")
+        val lyricFileContent = try {
+            if (lyricFile.exists()) lyricFile.readText() else ""
+        } catch (_: Exception) {
             ""
         }
+        val tag = audioFile.tag
         try {
-            cover.value = audioFile.tag.artworkList.first().binaryData
+            cover.value = tag?.artworkList?.firstOrNull()?.binaryData
         } catch (_: Exception) {
         }
         return mapOf(
@@ -82,15 +106,15 @@ class TagPage(
             "song" to musicInfo.song,
             "artist" to musicInfo.artist,
             "album" to musicInfo.album,
-            "albumArtist" to audioFile.tag.getFirst(FieldKey.ALBUM_ARTIST),
-            "genre" to audioFile.tag.getFirst(FieldKey.GENRE),
-            "trackNumber" to audioFile.tag.getFirst(FieldKey.TRACK),
-            "discNumber" to audioFile.tag.getFirst(FieldKey.DISC_NO),
-            "releaseYear" to audioFile.tag.getFirst(FieldKey.YEAR),
-            "composer" to audioFile.tag.getFirst(FieldKey.COMPOSER),
-            "arranger" to audioFile.tag.getFirst(FieldKey.ARRANGER),
-            "lyricist" to audioFile.tag.getFirst(FieldKey.LYRICIST),
-            "lyrics" to audioFile.tag.getFirst(FieldKey.LYRICS).ifBlank { lyricFileContent },
+            "albumArtist" to (tag?.getFirst(FieldKey.ALBUM_ARTIST) ?: ""),
+            "genre" to (tag?.getFirst(FieldKey.GENRE) ?: ""),
+            "trackNumber" to (tag?.getFirst(FieldKey.TRACK) ?: ""),
+            "discNumber" to (tag?.getFirst(FieldKey.DISC_NO) ?: ""),
+            "releaseYear" to (tag?.getFirst(FieldKey.YEAR) ?: ""),
+            "composer" to (tag?.getFirst(FieldKey.COMPOSER) ?: ""),
+            "arranger" to (tag?.getFirst(FieldKey.ARRANGER) ?: ""),
+            "lyricist" to (tag?.getFirst(FieldKey.LYRICIST) ?: ""),
+            "lyrics" to (tag?.getFirst(FieldKey.LYRICS).orEmpty().ifBlank { lyricFileContent }),
             "lyricsFromOuterLrc" to if (lyricFileContent.isNotBlank()) "true" else "false"
         )
     }
